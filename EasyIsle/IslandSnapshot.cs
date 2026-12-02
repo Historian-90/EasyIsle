@@ -90,6 +90,11 @@ public class IslandSnapshot
     /// </summary>
     public Dictionary<int, List<List<uint>>> SetAgendas { get; set; } = [];
 
+    /// <summary>The Tactful Taskmaster's Earnings Report window, raw, while it's open (for learning its layout).</summary>
+    public AddonDump? EarningsWindow { get; set; }
+
+    public List<string> SeenIslandWindows { get; set; } = [];
+
     public List<string> Problems { get; set; } = [];
 
     /// <summary>Supply &amp; demand bytes recorded at the first read of each cycle: season start (yyyy-MM-dd) -> cycle (0-6) -> craft -> byte.</summary>

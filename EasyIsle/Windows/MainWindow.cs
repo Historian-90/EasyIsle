@@ -14,7 +14,7 @@ namespace EasyIsle.Windows;
 /// EasyIsle's window, laid out like Outer Voice: a status header, an icon rail on the left and one
 /// page at a time on the right.
 /// </summary>
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
     private static readonly Vector4 Muted = new(0.65f, 0.65f, 0.65f, 1f);
     private static readonly Vector4 Warn = new(1f, 0.75f, 0.35f, 1f);
@@ -23,7 +23,7 @@ public sealed class MainWindow : Window
     private static readonly Vector4 Accent = new(0.55f, 0.42f, 0.85f, 1f);
     private const float RailWidth = 46f;
 
-    private enum Page { Plan, Cropland, Pasture, Granary, Find, Island, Settings }
+    private enum Page { Plan, Cropland, Pasture, Granary, Find, Island, Performance, Settings }
 
     private readonly Plugin plugin;
     private Page page = Page.Plan;
@@ -60,6 +60,7 @@ public sealed class MainWindow : Window
         RailButton(Page.Granary, FontAwesomeIcon.Ship, "Granary\nWhere to send your expeditions.");
         RailButton(Page.Find, FontAwesomeIcon.MapMarkedAlt, "Find\nWhere to gather materials and seeds and catch animals, with map flags.");
         RailButton(Page.Island, FontAwesomeIcon.Home, "Island\nEverything EasyIsle reads about your island.");
+        RailButton(Page.Performance, FontAwesomeIcon.ChartLine, "Performance\nHow your weeks went, how good the predictions were, supplies and a chart.");
         RailButton(Page.Settings, FontAwesomeIcon.Cog, "Settings\nRefreshing and troubleshooting.");
         ImGui.EndChild();
 
@@ -92,6 +93,7 @@ public sealed class MainWindow : Window
                 case Page.Granary: DrawGranaryAdvice(); break;
                 case Page.Find: DrawFind(s); break;
                 case Page.Island: DrawIslandPage(s); break;
+                case Page.Performance: DrawPerformance(s); break;
                 case Page.Settings: DrawSettings(); break;
             }
 

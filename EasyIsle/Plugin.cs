@@ -186,6 +186,7 @@ public sealed class Plugin : IDalamudPlugin
             }
 
             if (Snapshot.OnIsland) LearnCaveMap();
+            ProbeEarningsWindow(Snapshot);
 
             Replan();
         }
@@ -193,6 +194,86 @@ public sealed class Plugin : IDalamudPlugin
         {
             ReadError = ex.Message;
             Log.Error(ex, "Couldn't read island data");
+        }
+    }
+
+    /// <summary>
+    /// While the Tactful Taskmaster's Earnings Report is open, keep a raw copy of what it shows
+    /// (values and texts) so its layout can be learned; the last copy rides along in snapshots.
+    /// </summary>
+    private unsafe void ProbeEarningsWindow(IslandSnapshot snap)
+    {
+        try
+        {
+            var ptr = GameGui.GetAddonByName("MJICraftSales");
+            if (!ptr.IsNull && ptr.IsVisible)
+            {
+                var unit = (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)ptr.Address;
+                var dump = new AddonDump { Name = "MJICraftSales" };
+                for (var i = 0; i < unit->AtkValuesCount; i++)
+                {
+                    var v = unit->AtkValues[i];
+                    var text = v.Type switch
+                    {
+                        FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Int => v.Int.ToString(),
+                        FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.UInt => v.UInt.ToString(),
+                        FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Bool => v.Byte != 0 ? "true" : "false",
+                        FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.String or FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.ManagedString or FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.String8
+                            => v.String.HasValue ? Dalamud.Game.Text.SeStringHandling.SeString.Parse(v.String.Value).TextValue : string.Empty,
+                        _ => string.Empty,
+                    };
+                    dump.Values.Add($"{i}:{v.Type}:{text}");
+                }
+
+                CollectTexts(&unit->UldManager, dump.Texts, 0);
+                Configuration.LastEarningsWindow = dump;
+            }
+
+            // Also note which island windows are open, in case the report goes by another name.
+            var stage = FFXIVClientStructs.FFXIV.Component.GUI.AtkStage.Instance();
+            if (stage != null && stage->RaptureAtkUnitManager != null)
+            {
+                var list = stage->RaptureAtkUnitManager->AtkUnitManager.AllLoadedUnitsList;
+                for (var i = 0; i < list.Count; i++)
+                {
+                    var u = list.Entries[i].Value;
+                    if (u == null || !u->IsVisible) continue;
+                    var name = u->NameString;
+                    if (name.StartsWith("MJI", StringComparison.Ordinal) && !Configuration.SeenIslandWindows.Contains(name))
+                    {
+                        Configuration.SeenIslandWindows.Add(name);
+                        Configuration.Save();
+                    }
+                }
+            }
+
+            snap.EarningsWindow = Configuration.LastEarningsWindow;
+            snap.SeenIslandWindows = Configuration.SeenIslandWindows.ToList();
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Couldn't read the Earnings Report window");
+        }
+    }
+
+    private static unsafe void CollectTexts(FFXIVClientStructs.FFXIV.Component.GUI.AtkUldManager* uld, List<string> texts, int depth)
+    {
+        if (uld == null || depth > 4) return;
+        for (var i = 0; i < uld->NodeListCount; i++)
+        {
+            var node = uld->NodeList[i];
+            if (node == null) continue;
+            if (node->Type == FFXIVClientStructs.FFXIV.Component.GUI.NodeType.Text)
+            {
+                var t = (FFXIVClientStructs.FFXIV.Component.GUI.AtkTextNode*)node;
+                var s = t->NodeText.ToString();
+                if (s.Length > 0) texts.Add($"{depth}/{i}/{node->NodeId}{(node->IsVisible() ? string.Empty : " (hidden)")}: {s}");
+            }
+            else if ((int)node->Type >= 1000)
+            {
+                var comp = ((FFXIVClientStructs.FFXIV.Component.GUI.AtkComponentNode*)node)->Component;
+                if (comp != null) CollectTexts(&comp->UldManager, texts, depth + 1);
+            }
         }
     }
 
@@ -269,6 +350,9 @@ public sealed class Plugin : IDalamudPlugin
                 {
                     if (!week.Kept && week.Days.Count > 0)
                         Configuration.WeekLock = new WeekLock { Season = season, CycleDay = copy.CycleDay, Options = optionKey, Cycles = week.Days.Select(d => d.Cycle).ToList(), Chains = week.Chains, RestAdvice = week.RestAdvice };
+                    var record = PerformanceLog.Season(Configuration.Seasons, season);
+                    PerformanceLog.RecordPlan(record, week);
+                    record.RestCycles = copy.RestDays.Where(d => d < 7).Select(d => (int)d).ToList();
                     Configuration.CropLock = cropLock;
                     Configuration.PastureLock = pasture.Capture.Count + pasture.Release.Count > 0 ? pasture.Target : [];
                     Configuration.Save();
