@@ -84,6 +84,12 @@ public class IslandSnapshot
 
     public List<WorkshopAgenda> Schedule { get; set; } = [];
 
+    /// <summary>
+    /// Agendas set in the game for this season's cycles (0-6), as craft chains per workshop in start
+    /// order. Remembered from the last time each cycle was shown in the Isleworks agenda.
+    /// </summary>
+    public Dictionary<int, List<List<uint>>> SetAgendas { get; set; } = [];
+
     public List<string> Problems { get; set; } = [];
 
     /// <summary>Supply &amp; demand bytes recorded at the first read of each cycle: season start (yyyy-MM-dd) -> cycle (0-6) -> craft -> byte.</summary>

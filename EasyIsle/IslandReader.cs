@@ -734,6 +734,8 @@ public sealed unsafe class IslandReader
         if (agent == null || agent->Data == null || !agent->IsAgentActive())
         {
             snap.ScheduleSource = "open the Isleworks agenda to read it";
+            if (config.SetAgendaSeason == SeasonStartUtc(DateTime.UtcNow).ToString("yyyy-MM-dd"))
+                foreach (var (c, ch) in config.SetAgendas) snap.SetAgendas[c] = ch;
             return;
         }
 
@@ -760,5 +762,40 @@ public sealed unsafe class IslandReader
 
             snap.Schedule.Add(agenda);
         }
+
+        RememberSetAgenda(snap, data);
+    }
+
+    /// <summary>
+    /// Keeps what's set for the cycle the agenda is showing (this season only), so the Plan page can
+    /// price it against the recommendation. Updated whenever that cycle is shown again.
+    /// </summary>
+    private void RememberSetAgenda(IslandSnapshot snap, AgentMJICraftSchedule.ScheduleData* data)
+    {
+        var season = SeasonStartUtc(DateTime.UtcNow).ToString("yyyy-MM-dd");
+        if (config.SetAgendaSeason != season)
+        {
+            config.SetAgendaSeason = season;
+            config.SetAgendas.Clear();
+            config.Save();
+        }
+
+        var cycle = (int)data->CycleDisplayed;
+        if (cycle is >= 0 and < 7)
+        {
+            var chains = snap.Schedule
+                .Select(a => a.Entries.OrderBy(e => e.StartHour).Select(e => e.CraftId).ToList())
+                .ToList();
+            var changed = !config.SetAgendas.TryGetValue(cycle, out var old)
+                          || old.Count != chains.Count
+                          || old.Zip(chains).Any(p => !p.First.SequenceEqual(p.Second));
+            if (changed)
+            {
+                config.SetAgendas[cycle] = chains;
+                config.Save();
+            }
+        }
+
+        foreach (var (c, ch) in config.SetAgendas) snap.SetAgendas[c] = ch;
     }
 }

@@ -41,6 +41,11 @@ public class Configuration : IPluginConfiguration
     /// <summary>The groove as the Isleworks agenda last showed it (the manager's own field reads wrong).</summary>
     public GrooveReading? LastGroove { get; set; }
 
+    /// <summary>Agendas seen in the game this season: season start -> cycle -> chains per workshop.</summary>
+    public string SetAgendaSeason { get; set; } = string.Empty;
+
+    public Dictionary<int, List<List<uint>>> SetAgendas { get; set; } = [];
+
     /// <summary>Today's week plan, kept so it doesn't change under you.</summary>
     public WeekLock? WeekLock { get; set; }
 

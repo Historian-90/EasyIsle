@@ -403,7 +403,9 @@ public sealed class MainWindow : Window
         {
             var day = plan.Days[i];
             var title = $"Cycle {day.Cycle + 1} ({DayName(day.Cycle)}): about {day.Total:N0} cowries" + (i == 0 ? "  -  set this one now" : "  -  preview");
-            if (!Group($"{title}###day{day.Cycle}", i == 0)) continue;
+            var open = Group($"{title}###day{day.Cycle}", i == 0);
+            DrawSetAgendaBadge(day);
+            if (!open) continue;
             if (i > 0) Note("Later cycles get re-planned as each item's peak is confirmed, so check back before setting them.");
             DrawDay(day);
         }
@@ -969,6 +971,45 @@ public sealed class MainWindow : Window
         }
 
         ImGui.EndTable();
+    }
+
+    /// <summary>
+    /// Right end of a cycle's bar: what the agenda already set in the game for that cycle would earn,
+    /// so you can tell whether switching to the recommendation is worth it.
+    /// </summary>
+    private static void DrawSetAgendaBadge(DayPlan day)
+    {
+        string text;
+        Vector4 color;
+        string tip;
+        if (day.SetEmpty)
+        {
+            (text, color, tip) = ("nothing set yet", Muted, "Nothing is set in the game's agenda for this cycle.");
+        }
+        else if (day.SetTotal is not { } set)
+        {
+            (text, color, tip) = ("set: not seen yet", Muted, $"Show cycle {day.Cycle + 1} in the Isleworks agenda once so EasyIsle can see what's set there.");
+        }
+        else if (day.SetMatches)
+        {
+            (text, color, tip) = ("set: same as recommended", Good, "The agenda set in the game is this recommendation.");
+        }
+        else
+        {
+            var diff = day.Total - set;
+            text = $"set now: about {set:N0}" + (diff > 0 ? $" ({diff:N0} less)" : diff < 0 ? $" ({-diff:N0} more)" : string.Empty);
+            color = diff > 300 ? Warn : Muted;
+            tip = diff > 0
+                ? $"What's set in the game for cycle {day.Cycle + 1} earns about {set:N0}; switching to the recommendation adds about {diff:N0}."
+                : $"What's set in the game for cycle {day.Cycle + 1} earns about {set:N0}, as much as the recommendation or more. Keep it.";
+        }
+
+        var min = ImGui.GetItemRectMin();
+        var max = ImGui.GetItemRectMax();
+        var size = ImGui.CalcTextSize(text);
+        var pos = new Vector2(max.X - size.X - 10, min.Y + (max.Y - min.Y - size.Y) / 2);
+        ImGui.GetWindowDrawList().AddText(pos, ImGui.GetColorU32(color), text);
+        if (ImGui.IsMouseHoveringRect(pos, pos + size)) ImGui.SetTooltip(tip);
     }
 
     private void DrawGranaryAdvice()

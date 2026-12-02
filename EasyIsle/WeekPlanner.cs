@@ -9,6 +9,15 @@ public class DayPlan
     public int Cycle { get; init; }
     public List<WorkshopPlan> Workshops { get; } = [];
     public int Total => (int)Math.Clamp(Workshops.Sum(w => (long)w.Total), int.MinValue, int.MaxValue);
+
+    /// <summary>What the agenda set in the game for this cycle would earn (null = not seen yet).</summary>
+    public int? SetTotal { get; set; }
+
+    /// <summary>Nothing is set in the game for this cycle yet.</summary>
+    public bool SetEmpty { get; set; }
+
+    /// <summary>The set agenda is the recommended one.</summary>
+    public bool SetMatches { get; set; }
 }
 
 public class WeekPlan
@@ -173,6 +182,7 @@ public sealed class WeekPlanner
         {
             var kept = Saved.Chains.Select(d => d.Select(c => c.ToList()).ToArray()).ToArray();
             Fill(plan, cycles, kept);
+            PriceSetAgendas(plan, cycles, kept);
             plan.Kept = true;
             plan.RestAdvice = Saved.RestAdvice;
             plan.Chains = Saved.Chains;
@@ -181,6 +191,7 @@ public sealed class WeekPlanner
 
         var best = Search(cycles, out var bestScore);
         Fill(plan, cycles, best);
+        PriceSetAgendas(plan, cycles, best);
         plan.Chains = best.Select(d => d.Select(c => c.ToList()).ToList()).ToList();
 
         // Rest day: would a different working cycle be worth more than one we're resting?
@@ -459,7 +470,7 @@ public sealed class WeekPlanner
                 for (var i = 0; i < chain.Count; i++)
                 {
                     var c = byId[chain[i]];
-                    day.Add(new Export { Day = d, Workshop = w, Index = i, Item = c.Id, Start = hour, End = hour + c.Hours, Efficient = i > 0 });
+                    day.Add(new Export { Day = d, Workshop = w, Index = i, Item = c.Id, Start = hour, End = hour + c.Hours, Efficient = i > 0 && chain[i - 1] != chain[i] && (themes[chain[i - 1]] & themes[chain[i]]) != 0 });
                     hour += c.Hours;
                     foreach (var m in c.Materials) used[m.PouchId] = used.GetValueOrDefault(m.PouchId) + m.Amount;
                 }
@@ -514,6 +525,28 @@ public sealed class WeekPlanner
         total += favorScore;
 
         return (total, perDay, all, groove, used);
+    }
+
+    /// <summary>
+    /// For each planned cycle with an agenda seen in the game: what that agenda would earn, with the
+    /// other cycles as recommended (same groove and supply simulation as the plan itself).
+    /// </summary>
+    private void PriceSetAgendas(WeekPlan plan, List<int> cycles, List<uint>[][] chains)
+    {
+        for (var d = 0; d < cycles.Count && d < plan.Days.Count; d++)
+        {
+            if (!s.SetAgendas.TryGetValue(cycles[d], out var set)) continue;
+            var day = plan.Days[d];
+            var setChains = Enumerable.Range(0, workshopLevels.Count)
+                .Select(w => w < set.Count ? set[w].Where(byId.ContainsKey).ToList() : [])
+                .ToArray();
+            day.SetEmpty = setChains.All(c => c.Count == 0);
+            day.SetMatches = setChains.Select((c, w) => c.SequenceEqual(chains[d][w])).All(x => x);
+            if (day.SetEmpty) continue;
+            var trial = chains.Select(x => x.Select(c => c.ToList()).ToArray()).ToArray();
+            trial[d] = setChains;
+            day.SetTotal = (int)Math.Round(Evaluate(cycles, trial, out _).perDay[d]);
+        }
     }
 
     private void Fill(WeekPlan plan, List<int> cycles, List<uint>[][] chains)
