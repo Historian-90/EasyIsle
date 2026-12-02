@@ -62,7 +62,7 @@ public sealed partial class MainWindow
         if (ImGui.BeginTable("##earnsum", 3, ImGuiTableFlags.SizingStretchSame))
         {
             ImGui.TableNextRow();
-            Stat("This season so far", haveReport ? $"{record.ReportCurrent:N0}" : earned > 0 ? $"{earned:N0}" : "-", haveReport ? "from the Earnings Report" : "open the Earnings Report to fill this in");
+            Stat("This season so far", haveReport ? $"{Math.Max(record.ReportCurrent!.Value, earned):N0}" : earned > 0 ? $"{earned:N0}" : "-", haveReport ? "from the Earnings Report" : "open the Earnings Report to fill this in");
             Stat("Projected this season", projected > 0 ? $"about {projected:N0}" : "-", "earned so far + what the set (or planned) agendas should bring");
             Stat("Previous / highest", record.ReportPrevious != null || record.ReportHighest != null ? $"{record.ReportPrevious?.ToString("N0") ?? "-"} / {record.ReportHighest?.ToString("N0") ?? "-"}" : "-", "from the Earnings Report");
             ImGui.EndTable();
@@ -77,9 +77,10 @@ public sealed partial class MainWindow
         }
 
         if (!haveReport)
-            Note(s.EarningsWindow == null
-                ? "EasyIsle is still learning to read the Earnings Report. Open it at the Tactful Taskmaster (click through each cycle once), then send a snapshot from Settings > Troubleshooting."
-                : "EasyIsle has had a look at the Earnings Report but can't read it yet - send a snapshot from Settings > Troubleshooting so it can learn the layout.");
+            Note("Open the Earnings Report at the Tactful Taskmaster once (with this window open) to fill in the season figures.");
+        var missing = rows.Where(r => !r.Rest && r.Actual == null && (r.Past || r.Today)).Select(r => r.Cycle + 1).ToList();
+        if (missing.Count > 0)
+            Note($"To record what a cycle earned, show it in the Earnings Report (click its number at the top): cycle {string.Join(", ", missing)}.");
 
         var withProducts = rows.Where(r => r.Products.Count > 0).ToList();
         if (withProducts.Count > 0 && Group("What each cycle sold", false))

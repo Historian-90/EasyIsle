@@ -52,6 +52,9 @@ public class Configuration : IPluginConfiguration
     /// <summary>The last raw look at the Earnings Report window.</summary>
     public AddonDump? LastEarningsWindow { get; set; }
 
+    /// <summary>The last look at the report while it listed products (to learn the row layout).</summary>
+    public AddonDump? LastEarningsWithRows { get; set; }
+
     /// <summary>Names of island windows seen open (to find the Earnings Report's name if it differs).</summary>
     public List<string> SeenIslandWindows { get; set; } = [];
 

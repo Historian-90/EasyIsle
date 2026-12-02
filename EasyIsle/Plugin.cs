@@ -227,6 +227,8 @@ public sealed class Plugin : IDalamudPlugin
 
                 CollectTexts(&unit->UldManager, dump.Texts, 0);
                 Configuration.LastEarningsWindow = dump;
+                if (dump.Texts.Count > 22) Configuration.LastEarningsWithRows = dump;
+                ReadEarnings(unit, snap);
             }
 
             // Also note which island windows are open, in case the report goes by another name.
@@ -248,12 +250,64 @@ public sealed class Plugin : IDalamudPlugin
             }
 
             snap.EarningsWindow = Configuration.LastEarningsWindow;
+            snap.EarningsWithRows = Configuration.LastEarningsWithRows;
             snap.SeenIslandWindows = Configuration.SeenIslandWindows.ToList();
         }
         catch (Exception ex)
         {
             Log.Warning(ex, "Couldn't read the Earnings Report window");
         }
+    }
+
+    /// <summary>
+    /// The Earnings Report (MJICraftSales), as learned from CJ's 12/2 dump:
+    /// AtkValues[1] current season, [2] previous season, [3] highest recorded (UInt);
+    /// text node 36 = "Cycle N Total:" (the shown cycle), text node 37 = that cycle's total.
+    /// </summary>
+    private unsafe void ReadEarnings(FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase* unit, IslandSnapshot snap)
+    {
+        if (unit->AtkValuesCount < 4) return;
+        var seasonStart = IslandReader.SeasonStartUtc(DateTime.UtcNow);
+        var record = PerformanceLog.Season(Configuration.Seasons, seasonStart.ToString("yyyy-MM-dd"));
+        var changed = false;
+
+        int? Value(int i) => unit->AtkValues[i].Type is FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.UInt or FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Int
+            ? (int)unit->AtkValues[i].UInt : null;
+        var current = Value(1);
+        var previous = Value(2);
+        var highest = Value(3);
+        if (current != null && record.ReportCurrent != current) { record.ReportCurrent = current; changed = true; }
+        if (previous != null && record.ReportPrevious != previous) { record.ReportPrevious = previous; changed = true; }
+        if (highest != null && record.ReportHighest != highest) { record.ReportHighest = highest; changed = true; }
+
+        // Last season's final figure belongs to last season's record too.
+        if (previous is { } prev && prev > 0)
+        {
+            var last = PerformanceLog.Season(Configuration.Seasons, seasonStart.AddDays(-7).ToString("yyyy-MM-dd"));
+            if (last.ReportCurrent != prev) { last.ReportCurrent = prev; changed = true; }
+            if (highest != null && last.ReportHighest == null) { last.ReportHighest = highest; changed = true; }
+        }
+
+        // The cycle the report is showing, and its total.
+        var label = unit->GetTextNodeById(36);
+        var total = unit->GetTextNodeById(37);
+        if (label != null && total != null)
+        {
+            var cycleText = new string(label->NodeText.ToString().Where(char.IsDigit).ToArray());
+            var totalText = new string(total->NodeText.ToString().Where(char.IsDigit).ToArray());
+            if (int.TryParse(cycleText, out var cycle) && cycle is >= 1 and <= 7 && int.TryParse(totalText, out var amount))
+            {
+                var c = cycle - 1;
+                var rest = snap.RestDays.Contains((byte)c);
+                if (c <= snap.CycleDay && !rest)
+                {
+                    if (!record.Cycles.TryGetValue(c, out var cr)) record.Cycles[c] = cr = new CycleRecord();
+                    if (cr.Actual != amount) { cr.Actual = amount; changed = true; }
+                }
+            }
+        }
+
+        if (changed) Configuration.Save();
     }
 
     private static unsafe void CollectTexts(FFXIVClientStructs.FFXIV.Component.GUI.AtkUldManager* uld, List<string> texts, int depth)

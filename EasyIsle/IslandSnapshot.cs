@@ -93,6 +93,8 @@ public class IslandSnapshot
     /// <summary>The Tactful Taskmaster's Earnings Report window, raw, while it's open (for learning its layout).</summary>
     public AddonDump? EarningsWindow { get; set; }
 
+    public AddonDump? EarningsWithRows { get; set; }
+
     public List<string> SeenIslandWindows { get; set; } = [];
 
     public List<string> Problems { get; set; } = [];
