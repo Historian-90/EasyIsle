@@ -262,7 +262,7 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>
     /// The Earnings Report (MJICraftSales), as learned from CJ's 12/2 dump:
     /// AtkValues[1] current season, [2] previous season, [3] highest recorded (UInt);
-    /// text node 36 = "Cycle N Total:" (the shown cycle), text node 37 = that cycle's total.
+    /// the shown cycle's total and product rows follow (see below).
     /// </summary>
     private unsafe void ReadEarnings(FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase* unit, IslandSnapshot snap)
     {
@@ -288,21 +288,60 @@ public sealed class Plugin : IDalamudPlugin
             if (highest != null && last.ReportHighest == null) { last.ReportHighest = highest; changed = true; }
         }
 
-        // The cycle the report is showing, and its total.
-        var label = unit->GetTextNodeById(36);
-        var total = unit->GetTextNodeById(37);
-        if (label != null && total != null)
+        // The cycle the report is showing (learned from CJ's 12/4 dump): [4] cycle total, [5] cycle
+        // number (1-7), [6] product rows; then per row i: [7+i] craft id, [107+i] icon, [207+i] name,
+        // [307+i] quantity, [407+i] value, [507+i] value change (Int).
+        int? cycleNo = Value(5);
+        int? cycleTotal = Value(4);
+        if (cycleNo is not (>= 1 and <= 7))
         {
-            var cycleText = new string(label->NodeText.ToString().Where(char.IsDigit).ToArray());
-            var totalText = new string(total->NodeText.ToString().Where(char.IsDigit).ToArray());
-            if (int.TryParse(cycleText, out var cycle) && cycle is >= 1 and <= 7 && int.TryParse(totalText, out var amount))
+            // Fallback: the "Cycle N Total:" label (node 36) and its number (node 37).
+            var label = unit->GetTextNodeById(36);
+            var total = unit->GetTextNodeById(37);
+            if (label != null && total != null
+                && int.TryParse(new string(label->NodeText.ToString().Where(char.IsDigit).ToArray()), out var n)
+                && int.TryParse(new string(total->NodeText.ToString().Where(char.IsDigit).ToArray()), out var t))
             {
-                var c = cycle - 1;
-                var rest = snap.RestDays.Contains((byte)c);
-                if (c <= snap.CycleDay && !rest)
+                cycleNo = n;
+                cycleTotal = t;
+            }
+        }
+
+        if (cycleNo is >= 1 and <= 7 && cycleTotal is { } amount)
+        {
+            var c = cycleNo.Value - 1;
+            var rest = snap.RestDays.Contains(c);
+            if (c <= snap.CycleDay && !rest)
+            {
+                if (!record.Cycles.TryGetValue(c, out var cr)) record.Cycles[c] = cr = new CycleRecord();
+                if (cr.Actual != amount) { cr.Actual = amount; changed = true; }
+
+                var rows = Value(6) ?? 0;
+                if (rows is > 0 and <= 100 && unit->AtkValuesCount > 507 + rows)
                 {
-                    if (!record.Cycles.TryGetValue(c, out var cr)) record.Cycles[c] = cr = new CycleRecord();
-                    if (cr.Actual != amount) { cr.Actual = amount; changed = true; }
+                    var products = new List<SaleRow>();
+                    for (var i = 0; i < rows; i++)
+                    {
+                        var craftId = Value(7 + i) ?? 0;
+                        var name = snap.Crafts.FirstOrDefault(x => x.Id == craftId)?.Name;
+                        if (name == null)
+                        {
+                            var sv = unit->AtkValues[207 + i];
+                            name = sv.String.HasValue ? Dalamud.Game.Text.SeStringHandling.SeString.Parse(sv.String.Value).TextValue : $"#{craftId}";
+                        }
+
+                        products.Add(new SaleRow
+                        {
+                            Name = name,
+                            Quantity = Value(307 + i) ?? 0,
+                            Value = Value(407 + i) ?? 0,
+                            ValueChange = unit->AtkValues[507 + i].Int,
+                        });
+                    }
+
+                    var same = products.Count == cr.Products.Count
+                               && products.Zip(cr.Products).All(p => p.First.Name == p.Second.Name && p.First.Quantity == p.Second.Quantity && p.First.Value == p.Second.Value);
+                    if (!same) { cr.Products = products; changed = true; }
                 }
             }
         }
