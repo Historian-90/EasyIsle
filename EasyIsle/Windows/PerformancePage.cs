@@ -265,7 +265,7 @@ public sealed partial class MainWindow
         var height = 220f;
         var origin = ImGui.GetCursorScreenPos();
         var width = Math.Max(300f, ImGui.GetContentRegionAvail().X);
-        ImGui.Dummy(new Vector2(width, height + 34));
+        ImGui.Dummy(new Vector2(width, height + 58));
         var draw = ImGui.GetWindowDrawList();
 
         var left = origin.X + 52;
@@ -351,13 +351,13 @@ public sealed partial class MainWindow
         var lx = left;
         foreach (var (name, col) in new[] { ("Plan", PlanColor), ("Set agenda", SetColor), ("Actual", ActualColor) })
         {
-            draw.AddRectFilled(new Vector2(lx, origin.Y + height + 20), new Vector2(lx + 10, origin.Y + height + 30), ImGui.GetColorU32(col));
-            draw.AddText(new Vector2(lx + 14, origin.Y + height + 18), muted, name);
+            draw.AddRectFilled(new Vector2(lx, origin.Y + height + 44), new Vector2(lx + 10, origin.Y + height + 54), ImGui.GetColorU32(col));
+            draw.AddText(new Vector2(lx + 14, origin.Y + height + 42), muted, name);
             lx += ImGui.CalcTextSize(name).X + 34;
         }
 
-        draw.AddLine(new Vector2(lx, origin.Y + height + 25), new Vector2(lx + 14, origin.Y + height + 25), ImGui.GetColorU32(new Vector4(1, 1, 1, 0.85f)), 2f);
-        draw.AddText(new Vector2(lx + 18, origin.Y + height + 18), muted, "Season total (right axis)");
+        draw.AddLine(new Vector2(lx, origin.Y + height + 49), new Vector2(lx + 14, origin.Y + height + 49), ImGui.GetColorU32(new Vector4(1, 1, 1, 0.85f)), 2f);
+        draw.AddText(new Vector2(lx + 18, origin.Y + height + 42), muted, "Season total (right axis)");
     }
 
     private static void Bar(ImDrawListPtr draw, float x, float w, int? value, Vector4 color, int max, float top, float bottom)
