@@ -16,8 +16,14 @@ public sealed partial class MainWindow
     /// <summary>One cycle of the current season, merging what was recorded with today's plan.</summary>
     private sealed record CycleRow(int Cycle, bool Rest, bool Past, bool Today, int? Plan, int? Set, bool SetMatches, int? Actual, List<SaleRow> Products)
     {
-        /// <summary>Best guess at what the cycle earns: the real figure, else the set agenda, else the plan.</summary>
-        public int? Expected => Actual ?? Set ?? Plan;
+        /// <summary>Today's cycle is still selling, so its report figure is only a partial one.</summary>
+        public bool Final => Actual != null && !Today;
+
+        /// <summary>Best guess at what the cycle earns: the real figure, else the set agenda, else the plan.
+        /// While today's cycle is still selling, the higher of what's sold so far and the prediction.</summary>
+        public int? Expected => Today && Actual is { } sold ? Math.Max(sold, Set ?? Plan ?? 0) : Actual ?? Set ?? Plan;
+
+        public double? Accuracy => Final ? PerformanceLog.Accuracy(Set ?? Plan, Actual) : null;
     }
 
     private List<CycleRow> SeasonRows(IslandSnapshot s, SeasonRecord record)
@@ -154,12 +160,14 @@ public sealed partial class MainWindow
                 else ImGui.TextUnformatted(r.Set?.ToString("N0") ?? "-");
                 Cell(r.Actual?.ToString("N0") ?? "-");
                 ImGui.TableNextColumn();
-                var acc = PerformanceLog.Accuracy(r.Set ?? r.Plan, r.Actual);
+                var acc = r.Accuracy;
                 if (acc is { } a) ImGui.TextColored(a >= 95 ? Good : a >= 85 ? new Vector4(1, 1, 1, 1) : Warn, $"{a:0}%");
                 else ImGui.TextColored(Muted, "-");
                 ImGui.TableNextColumn();
                 string note;
-                if (r.Actual is { } act && (r.Set ?? r.Plan) is { } exp)
+                if (r.Today && r.Actual is { } sofar)
+                    note = $"still selling: {sofar:N0} so far";
+                else if (r.Actual is { } act && (r.Set ?? r.Plan) is { } exp)
                     note = act >= exp ? $"{act - exp:N0} more than expected" : $"{exp - act:N0} less than expected";
                 else if (r.Past || r.Today)
                     note = r.Set == null && r.Plan == null ? "no prediction recorded" : "waiting for the Earnings Report";
@@ -173,7 +181,7 @@ public sealed partial class MainWindow
             ImGui.EndTable();
         }
 
-        var scored = rows.Select(r => PerformanceLog.Accuracy(r.Set ?? r.Plan, r.Actual)).Where(a => a != null).Select(a => a!.Value).ToList();
+        var scored = rows.Select(r => r.Accuracy).Where(a => a != null).Select(a => a!.Value).ToList();
         if (scored.Count > 0) Note($"Average accuracy this season: {scored.Average():0}% over {scored.Count} cycle(s).");
 
         // Earlier seasons, newest first.
@@ -279,7 +287,7 @@ public sealed partial class MainWindow
         foreach (var r in rows)
         {
             if (!r.Rest) running += r.Expected ?? 0;
-            totals.Add((r.Cycle, running, r.Rest || r.Actual != null));
+            totals.Add((r.Cycle, running, r.Rest || r.Final));
         }
 
         var maxTotal = Math.Max(running, record.ReportHighest ?? 0);
@@ -335,7 +343,7 @@ public sealed partial class MainWindow
             {
                 ImGui.SetTooltip(r.Rest
                     ? $"Cycle {r.Cycle + 1}: rest\nSeason so far: {tot.total:N0}"
-                    : $"Cycle {r.Cycle + 1} ({DayName(r.Cycle)})\nPlan: {r.Plan?.ToString("N0") ?? "-"}\nSet agenda: {r.Set?.ToString("N0") ?? "-"}\nActual: {r.Actual?.ToString("N0") ?? "-"}\nSeason total by then: {tot.total:N0}{(tot.real ? string.Empty : " (projected)")}");
+                    : $"Cycle {r.Cycle + 1} ({DayName(r.Cycle)})\nPlan: {r.Plan?.ToString("N0") ?? "-"}\nSet agenda: {r.Set?.ToString("N0") ?? "-"}\nActual: {r.Actual?.ToString("N0") ?? "-"}{(r.Today && r.Actual != null ? " so far" : string.Empty)}\nSeason total by then: {tot.total:N0}{(tot.real ? string.Empty : " (projected)")}");
             }
         }
 

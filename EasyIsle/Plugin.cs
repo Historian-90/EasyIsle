@@ -288,24 +288,30 @@ public sealed class Plugin : IDalamudPlugin
             if (highest != null && last.ReportHighest == null) { last.ReportHighest = highest; changed = true; }
         }
 
-        // The cycle the report is showing (learned from CJ's 12/4 dump): [4] cycle total, [5] cycle
-        // number (1-7), [6] product rows; then per row i: [7+i] craft id, [107+i] icon, [207+i] name,
-        // [307+i] quantity, [407+i] value, [507+i] value change (Int).
-        int? cycleNo = Value(5);
-        int? cycleTotal = Value(4);
-        if (cycleNo is not (>= 1 and <= 7))
+        // The cycle the report is showing. The "Cycle N Total:" label (node 36) and its number
+        // (node 37) are what the player sees, so they win. AtkValues back them up: [4] cycle total,
+        // [5] cycle index (0-based: "Cycle 4" is 3), [6] product rows; then per row i: [7+i] craft id,
+        // [107+i] icon, [207+i] name, [307+i] quantity, [407+i] value, [507+i] value change (Int).
+        int? cycleNo = null;
+        int? cycleTotal = null;
+        var label = unit->GetTextNodeById(36);
+        var totalNode = unit->GetTextNodeById(37);
+        if (label != null && totalNode != null
+            && int.TryParse(new string(label->NodeText.ToString().Where(char.IsDigit).ToArray()), out var n)
+            && int.TryParse(new string(totalNode->NodeText.ToString().Where(char.IsDigit).ToArray()), out var t))
         {
-            // Fallback: the "Cycle N Total:" label (node 36) and its number (node 37).
-            var label = unit->GetTextNodeById(36);
-            var total = unit->GetTextNodeById(37);
-            if (label != null && total != null
-                && int.TryParse(new string(label->NodeText.ToString().Where(char.IsDigit).ToArray()), out var n)
-                && int.TryParse(new string(total->NodeText.ToString().Where(char.IsDigit).ToArray()), out var t))
-            {
-                cycleNo = n;
-                cycleTotal = t;
-            }
+            cycleNo = n;
+            cycleTotal = t;
         }
+
+        if (cycleNo is not (>= 1 and <= 7) && Value(5) is { } index and >= 0 and <= 6)
+        {
+            cycleNo = index + 1;
+            cycleTotal = Value(4);
+        }
+
+        // The rows must belong to the cycle on show: if the values disagree with the label, keep the total only.
+        var rowsMatch = Value(5) is { } shown && shown + 1 == cycleNo && Value(4) == cycleTotal;
 
         if (cycleNo is >= 1 and <= 7 && cycleTotal is { } amount)
         {
@@ -316,7 +322,7 @@ public sealed class Plugin : IDalamudPlugin
                 if (!record.Cycles.TryGetValue(c, out var cr)) record.Cycles[c] = cr = new CycleRecord();
                 if (cr.Actual != amount) { cr.Actual = amount; changed = true; }
 
-                var rows = Value(6) ?? 0;
+                var rows = rowsMatch ? Value(6) ?? 0 : 0;
                 if (rows is > 0 and <= 100 && unit->AtkValuesCount > 507 + rows)
                 {
                     var products = new List<SaleRow>();
